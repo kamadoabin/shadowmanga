@@ -491,6 +491,18 @@ footer{margin-top:35px;padding:25px 0;border-top:1px solid var(--line);color:var
   </div>
 </div>
 
+
+<div class="modal" id="avatarCropModal" role="dialog" aria-modal="true" aria-labelledby="avatarCropTitle">
+ <div class="modal-content">
+  <div class="modal-header"><h2 id="avatarCropTitle">تنظیم کادر تصویر پروفایل</h2><button class="close" id="cancelAvatarCrop" type="button" aria-label="بستن">×</button></div>
+  <p class="small">عکس را با ماوس یا انگشت جابه‌جا کن و با نوار بزرگ‌نمایی، قسمت دلخواه را داخل دایره تنظیم کن. فقط قسمت داخل کادر ذخیره می‌شود.</p>
+  <div class="avatar-crop-stage"><canvas id="avatarCropCanvas" width="512" height="512"></canvas></div>
+  <div class="crop-controls"><label for="avatarCropZoom">بزرگ‌نمایی</label><input id="avatarCropZoom" type="range" min="1" max="3" step="0.01" value="1"></div>
+  <div class="crop-actions"><button class="button secondary" id="resetAvatarCrop" type="button">بازنشانی کادر</button><button class="button" id="applyAvatarCrop" type="button">تأیید و استفاده از این قسمت</button></div>
+ </div>
+</div>
+
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js"></script>
@@ -1584,32 +1596,67 @@ $('chatForm').addEventListener('submit',sendChatMessage);
 $('refreshChat').onclick=async()=>{await loadProfiles();await loadChat()};
 
 /* AUTH + STARTUP */
+let authStartupFinished=false;
+function setAccountStatusError(message){
+  $('accountStatus').textContent='بررسی حساب ناموفق بود';
+  $('accountStatus').title=message||'اتصال به سرویس حساب برقرار نشد.';
+}
+async function loadInitialSiteData(){
+  await loadMangas();
+  await loadMarket();
+  await loadMyProfile();
+  await loadProfiles();
+  await loadChat();
+  await loadBuyerLibrary();
+  connectChatRealtime();
+}
+
 sb.auth.onAuthStateChange((event,session)=>{
-if(event==='PASSWORD_RECOVERY'){modal('authModal',false);modal('resetPasswordModal',true);showMessage('resetPasswordMessage','رمز جدیدت را وارد کن.')}
-setTimeout(async()=>{
-updateUser(session?.user||null);
-await loadMyProfile();await loadProfiles();await loadChat();await loadMangas();await loadMarket();await loadBuyerLibrary();connectChatRealtime();
-},0);
+  if(event==='PASSWORD_RECOVERY'){
+    modal('authModal',false);
+    modal('resetPasswordModal',true);
+    showMessage('resetPasswordMessage','رمز جدیدت را وارد کن.');
+  }
+  // کارهای شبکه‌ای را خارج از callback هم‌زمان Supabase اجرا می‌کنیم.
+  setTimeout(async()=>{
+    updateUser(session?.user||null);
+    try{
+      await loadMyProfile();
+      await loadProfiles();
+      await loadChat();
+      await loadMangas();
+      await loadMarket();
+      await loadBuyerLibrary();
+      connectChatRealtime();
+      authStartupFinished=true;
+    }catch(e){
+      console.error('بارگذاری پس از تغییر حساب ناموفق بود:',e);
+      setAccountStatusError(e?.message||'خطای نامشخص');
+    }
+  },0);
 });
 
 (async()=>{
-try{
-const{data,error}=await sb.auth.getSession();if(error)showMessage('authMessage','خطا: '+error.message);
-updateUser(data?.session?.user||null);
-await loadMangas();await loadMarket();await loadMyProfile();await loadProfiles();await loadChat();await loadBuyerLibrary();connectChatRealtime();
-}catch(e){console.error(e);showMessage('authMessage','خطا در اتصال: '+e.message)}
+  $('accountStatus').textContent='در حال بررسی حساب...';
+  try{
+    const sessionPromise=sb.auth.getSession();
+    const timeoutPromise=new Promise((_,reject)=>
+      setTimeout(()=>reject(new Error('پاسخ سرویس حساب دیرتر از حد انتظار رسید. اتصال اینترنت و تنظیمات Supabase را بررسی کن.')),12000)
+    );
+    const{data,error}=await Promise.race([sessionPromise,timeoutPromise]);
+    if(error)throw error;
+    updateUser(data?.session?.user||null);
+    await loadInitialSiteData();
+    authStartupFinished=true;
+  }catch(e){
+    console.error('بررسی اولیه حساب ناموفق بود:',e);
+    updateUser(null);
+    setAccountStatusError(e?.message||'خطای نامشخص');
+    showMessage('authMessage','خطا در بررسی حساب: '+(e?.message||'خطای نامشخص'));
+  }
 })();
 </script>
 
-<div class="modal" id="avatarCropModal" role="dialog" aria-modal="true" aria-labelledby="avatarCropTitle">
- <div class="modal-content">
-  <div class="modal-header"><h2 id="avatarCropTitle">تنظیم کادر تصویر پروفایل</h2><button class="close" id="cancelAvatarCrop" type="button" aria-label="بستن">×</button></div>
-  <p class="small">عکس را با ماوس یا انگشت جابه‌جا کن و با نوار بزرگ‌نمایی، قسمت دلخواه را داخل دایره تنظیم کن. فقط قسمت داخل کادر ذخیره می‌شود.</p>
-  <div class="avatar-crop-stage"><canvas id="avatarCropCanvas" width="512" height="512"></canvas></div>
-  <div class="crop-controls"><label for="avatarCropZoom">بزرگ‌نمایی</label><input id="avatarCropZoom" type="range" min="1" max="3" step="0.01" value="1"></div>
-  <div class="crop-actions"><button class="button secondary" id="resetAvatarCrop" type="button">بازنشانی کادر</button><button class="button" id="applyAvatarCrop" type="button">تأیید و استفاده از این قسمت</button></div>
- </div>
-</div>
 
 </body>
 </html>
